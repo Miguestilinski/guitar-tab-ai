@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Guitar Tab AI — Tablaturas, Acordes y Transposición</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .tab-pre {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.45;
+      tab-size: 4;
+    }
+    .chord-line { color: #38bdf8; font-weight: 700; }
+    .section-line { color: #f59e0b; font-weight: 700; margin-top: 0.75rem; display: inline-block; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <!-- Header -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 font-bold">
+          GT
+        </div>
+        <div>
+          <h1 class="text-base font-semibold leading-tight">Guitar Tab AI</h1>
+          <p class="text-xs text-slate-400">BS-RoFormer MLX · Basic Pitch · Acordes & Secciones</p>
+        </div>
+      </div>
+
+      <!-- Configuración de URL del Backend (Mac / Tailscale) -->
+      <div class="flex items-center gap-2">
+        <span id="connDot" class="w-2.5 h-2.5 rounded-full bg-slate-500" title="Estado del backend"></span>
+        <input
+          id="apiUrlInput"
+          type="text"
+          placeholder="https://tu-mac.tailnet.ts.net"
+          class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 w-56 sm:w-64 focus:outline-none focus:border-sky-500"
+        />
+        <button
+          id="saveApiBtn"
+          class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700"
+        >
+          Conectar
+        </button>
+        <button
+          id="openLogsBtn"
+          class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700 text-slate-300"
+        >
+          Logs
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- Columna izquierda: Subida + Progreso + Biblioteca -->
+    <aside class="lg:col-span-4 space-y-5">
+      <!-- Tarjeta de subida -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <h2 class="text-sm font-semibold text-slate-200">Subir canción</h2>
+
+        <label
+          id="dropZone"
+          class="flex flex-col items-center justify-center border-2 border-dashed border-slate-700 hover:border-sky-500/70 rounded-xl p-6 cursor-pointer transition bg-slate-950/50 text-center"
+        >
+          <input id="audioInput" type="file" accept=".mp3,.wav,.m4a,.flac,audio/*" class="hidden" />
+          <svg class="w-8 h-8 text-sky-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+          </svg>
+          <span id="fileLabel" class="text-sm font-medium text-slate-200">Arrastra un MP3 o WAV aquí</span>
+          <span class="text-xs text-slate-400 mt-1">o haz clic para seleccionar</span>
+        </label>
+
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label class="block text-slate-400 mb-1">Velocidad / Calidad</label>
+            <select id="overlapSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-slate-200">
+              <option value="2" selected>Rápido (~2 min, overlap 2)</option>
+              <option value="4">Máxima calidad (~4 min, overlap 4)</option>
+            </select>
+          </div>
+          <div class="flex items-end pb-1.5">
+            <label class="flex items-center gap-2 cursor-pointer text-slate-300">
+              <input id="keepStemsCheck" type="checkbox" class="rounded bg-slate-950 border-slate-700" />
+              <span>Guardar stems</span>
+            </label>
+          </div>
+        </div>
+
+        <button
+          id="analyzeBtn"
+          disabled
+          class="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold text-sm transition"
+        >
+          Generar tablatura
+        </button>
+
+        <!-- Panel de progreso + ETA -->
+        <div id="progressCard" class="hidden bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between text-xs">
+            <span id="stageText" class="font-medium text-sky-400">Iniciando...</span>
+            <span id="pctText" class="font-mono text-slate-300">0%</span>
+          </div>
+
+          <div class="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden">
+            <div id="progressBar" class="bg-sky-500 h-2.5 rounded-full transition-all duration-500" style="width: 2%"></div>
+          </div>
+
+          <div class="flex justify-between text-xs text-slate-400 font-mono">
+            <span>Transcurrido: <strong id="elapsedText" class="text-slate-200">0s</strong></span>
+            <span>ETA: <strong id="etaText" class="text-amber-400">calculando...</strong></span>
+          </div>
+
+          <ol id="stepList" class="text-xs space-y-1 text-slate-500 pt-1 border-t border-slate-800/80">
+            <li data-step="1">1. Separar guitarra (BS-RoFormer-SW MLX)</li>
+            <li data-step="2">2. Transcribir notas (Basic Pitch)</li>
+            <li data-step="3">3. Secciones y compases (all-in-one)</li>
+            <li data-step="4">4. Acordes armónicos</li>
+            <li data-step="5">5. Optimizar digitación en mástil</li>
+          </ol>
+
+          <pre id="liveLogBox" class="text-[11px] text-slate-400 bg-slate-900/80 rounded-lg p-2 max-h-28 overflow-y-auto whitespace-pre-wrap font-mono"></pre>
+        </div>
+      </section>
+
+      <!-- Biblioteca de canciones procesadas -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-200">Canciones procesadas</h2>
+          <button id="refreshSongsBtn" class="text-xs text-sky-400 hover:underline">Actualizar</button>
+        </div>
+        <div id="songsList" class="space-y-2 max-h-80 overflow-y-auto text-sm">
+          <p class="text-xs text-slate-500">Conectando al backend...</p>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Columna derecha: Controles de Transposición + Visor Tab -->
+    <section class="lg:col-span-8 space-y-4">
+      <!-- Barra de herramientas estilo Ultimate Guitar -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="songTitle" class="text-lg font-bold text-white">Selecciona o sube una canción</h2>
+            <p id="songMeta" class="text-xs text-slate-400">Los cambios de tono, afinación y cejillo se recalculan al instante.</p>
+          </div>
+          <div class="flex gap-2">
+            <button id="copyTabBtn" disabled class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium border border-slate-700">
+              Copiar Tab
+            </button>
+            <button id="dlTxtBtn" disabled class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium border border-slate-700">
+              .TXT
+            </button>
+            <button id="dlAtexBtn" disabled class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium border border-slate-700">
+              .alphaTex
+            </button>
+          </div>
+        </div>
+
+        <!-- Controles de transposición, afinación y cejillo -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-800 text-xs">
+          <!-- Transponer -->
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+            <span class="text-slate-400 block mb-1.5">Transponer (semitonos)</span>
+            <div class="flex items-center justify-between">
+              <button id="trMinus" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 font-bold text-base">−</button>
+              <span id="trValue" class="font-mono text-base font-bold text-sky-400">0</span>
+              <button id="trPlus" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 font-bold text-base">+</button>
+            </div>
+          </div>
+
+          <!-- Modo de transposición -->
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+            <label class="text-slate-400 block mb-1.5">Estrategia</label>
+            <select id="modeSelect" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200">
+              <option value="redesign">Rediseñar arreglo (óptimo)</option>
+              <option value="shift">Desplazar trastes (si no hay 0)</option>
+            </select>
+          </div>
+
+          <!-- Afinación -->
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+            <label class="text-slate-400 block mb-1.5">Afinación</label>
+            <select id="tuningSelect" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200">
+              <option value="standard">Standard (E A D G B e)</option>
+              <option value="eb_standard">Eb Standard (-1 st)</option>
+              <option value="d_standard">D Standard (-2 st)</option>
+              <option value="drop_d">Drop D (D A D G B e)</option>
+              <option value="drop_c">Drop C</option>
+              <option value="dadgad">DADGAD</option>
+              <option value="open_g">Open G</option>
+            </select>
+          </div>
+
+          <!-- Cejillo (Capo) -->
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+            <span class="text-slate-400 block mb-1.5">Cejillo (Capo)</span>
+            <div class="flex items-center justify-between">
+              <button id="capoMinus" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 font-bold text-base">−</button>
+              <span id="capoValue" class="font-mono text-base font-bold text-amber-400">0</span>
+              <button id="capoPlus" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 font-bold text-base">+</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="strategyBanner" class="hidden text-xs px-3 py-2 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-300"></div>
+      </div>
+
+      <!-- Visor de tablatura -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto min-h-[420px]">
+        <div id="tabViewer" class="tab-pre whitespace-pre text-slate-200">
+          <span class="text-slate-500">Aquí aparecerá la tablatura con secciones y acordes...</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal de Logs persistentes -->
+  <div id="logsModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-4xl max-h-[80vh] flex flex-col">
+      <div class="px-5 py-3 border-b border-slate-800 flex items-center justify-between">
+        <h3 class="text-sm font-semibold">Registro acumulativo (logs/pipeline.log)</h3>
+        <div class="flex gap-2">
+          <button id="refreshLogsBtn" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">Refrescar</button>
+          <a id="downloadLogsLink" href="#" target="_blank" class="px-3 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs">Descargar .log</a>
+          <button id="closeLogsBtn" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs">Cerrar</button>
+        </div>
+      </div>
+      <pre id="logsContent" class="p-4 text-xs font-mono text-slate-300 overflow-auto flex-1 whitespace-pre-wrap"></pre>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    const isExternalHost = location.hostname.endsWith("vercel.app") || location.protocol === "file:";
+    const savedBase = localStorage.getItem("gt_api_base");
+    const state = {
+      apiBase: savedBase ? savedBase : (isExternalHost ? "http://localhost:8000" : ""),
+      selectedFile: null,
+      currentSlug: null,
+      currentTab: "",
+      currentAlphatex: "",
+      transpose: 0,
+      capo: 0,
+      pollTimer: null,
+    };
+
+    $("apiUrlInput").value = state.apiBase || location.origin;
+
+    function api(path) {
+      const base = state.apiBase.replace(/\/$/, "");
+      return `${base}${path}`;
+    }
+
+    function fmtSec(s) {
+      s = Math.max(0, Math.round(s || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return m > 0 ? `${m}m ${r}s` : `${r}s`;
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch(api("/api/health"));
+        if (!res.ok) throw new Error();
+        $("connDot").className = "w-2.5 h-2.5 rounded-full bg-emerald-400";
+        loadSongs();
+      } catch {
+        $("connDot").className = "w-2.5 h-2.5 rounded-full bg-rose-500";
+        $("songsList").innerHTML = `<p class="text-xs text-rose-400">Sin conexión con el backend. Verifica que <code>server.py</code> esté corriendo y la URL arriba.</p>`;
+      }
+    }
+
+    async function loadSongs() {
+      try {
+        const res = await fetch(api("/api/songs"));
+        const { songs } = await res.json();
+        if (!songs.length) {
+          $("songsList").innerHTML = `<p class="text-xs text-slate-500">Todavía no hay canciones procesadas.</p>`;
+          return;
+        }
+        $("songsList").innerHTML = songs.map((s) => `
+          <button
+            onclick="openSong('${s.slug}')"
+            class="w-full text-left p-3 rounded-xl border transition ${
+              state.currentSlug === s.slug
+                ? "bg-sky-500/15 border-sky-500/50"
+                : "bg-slate-950/70 border-slate-800 hover:border-slate-700"
+            }"
+          >
+            <div class="font-medium text-slate-100 truncate">${s.title}</div>
+            <div class="text-xs text-slate-400 mt-0.5">${s.bpm} BPM · ${s.notes_count} notas · ${s.chords_count} acordes</div>
+          </button>
+        `).join("");
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function renderColoredTab(ascii) {
+      return ascii.split("\n").map((line) => {
+        const safe = escapeHtml(line);
+        if (/^\[.+\]/.test(line.trim())) return `<span class="section-line">${safe}</span>`;
+        if (/^[eBGDAEabdg]{1,2}\s*\|/.test(line)) return `<span class="text-slate-200">${safe}</span>`;
+        if (/^===|^BPM:/.test(line)) return `<span class="text-slate-400">${safe}</span>`;
+        if (line.trim()) return `<span class="chord-line">${safe}</span>`;
+        return "";
+      }).join("\n");
+    }
+
+    async function openSong(slug) {
+      state.currentSlug = slug;
+      state.transpose = 0;
+      state.capo = 0;
+      $("trValue").textContent = "0";
+      $("capoValue").textContent = "0";
+      $("tuningSelect").value = "standard";
+      $("modeSelect").value = "redesign";
+      loadSongs();
+      await fetchRetab();
+    }
+    window.openSong = openSong;
+
+    async function fetchRetab() {
+      if (!state.currentSlug) return;
+      const body = {
+        transpose: state.transpose,
+        tuning: $("tuningSelect").value,
+        capo: state.capo,
+        mode: $("modeSelect").value,
+      };
+      const res = await fetch(api(`/api/songs/${state.currentSlug}/retab`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.detail || "Error al calcular tablatura");
+        return;
+      }
+      state.currentTab = data.ascii_tab;
+      state.currentAlphatex = data.alphatex;
+      $("songTitle").textContent = data.title;
+      $("songMeta").textContent = `${data.bpm} BPM · Afinación: ${data.tuning_labels.join(" ")} · Transposición: ${body.transpose >= 0 ? "+" : ""}${body.transpose} st · Capo: ${body.capo}`;
+      $("tabViewer").innerHTML = renderColoredTab(data.ascii_tab);
+
+      if (data.meta && data.meta.note) {
+        $("strategyBanner").textContent = data.meta.note;
+        $("strategyBanner").classList.remove("hidden");
+      }
+      $("copyTabBtn").disabled = false;
+      $("dlTxtBtn").disabled = false;
+      $("dlAtexBtn").disabled = false;
+    }
+
+    function updateStepList(stageIndex) {
+      document.querySelectorAll("#stepList li").forEach((li) => {
+        const n = Number(li.dataset.step);
+        if (n < stageIndex) li.className = "text-emerald-400";
+        else if (n === stageIndex) li.className = "text-sky-400 font-semibold";
+        else li.className = "text-slate-500";
+      });
+    }
+
+    async function pollJob(jobId) {
+      const res = await fetch(api(`/api/jobs/${jobId}`));
+      const job = await res.json();
+      $("stageText").textContent = job.stage || "Procesando...";
+      $("pctText").textContent = `${job.progress}%`;
+      $("progressBar").style.width = `${Math.max(2, job.progress)}%`;
+      $("elapsedText").textContent = fmtSec(job.elapsed_s);
+      $("etaText").textContent = job.status === "completed" ? "0s" : fmtSec(job.eta_s);
+      updateStepList(job.stage_index || 0);
+      $("liveLogBox").textContent = (job.recent_logs || []).slice(-6).join("\n");
+      $("liveLogBox").scrollTop = $("liveLogBox").scrollHeight;
+
+      if (job.status === "completed") {
+        clearInterval(state.pollTimer);
+        $("analyzeBtn").disabled = false;
+        await loadSongs();
+        if (job.slug) await openSong(job.slug);
+      } else if (job.status === "error") {
+        clearInterval(state.pollTimer);
+        $("analyzeBtn").disabled = false;
+        $("stageText").textContent = `Error: ${job.error}`;
+        $("stageText").className = "font-medium text-rose-400";
+      }
+    }
+
+    // Eventos UI
+    $("saveApiBtn").onclick = () => {
+      state.apiBase = $("apiUrlInput").value.trim().replace(/\/$/, "");
+      localStorage.setItem("gt_api_base", state.apiBase);
+      checkHealth();
+    };
+
+    $("audioInput").onchange = (e) => {
+      state.selectedFile = e.target.files[0] || null;
+      if (state.selectedFile) {
+        $("fileLabel").textContent = state.selectedFile.name;
+        $("analyzeBtn").disabled = false;
+      }
+    };
+
+    const dz = $("dropZone");
+    dz.ondragover = (e) => { e.preventDefault(); dz.classList.add("border-sky-500"); };
+    dz.ondragleave = () => dz.classList.remove("border-sky-500");
+    dz.ondrop = (e) => {
+      e.preventDefault();
+      dz.classList.remove("border-sky-500");
+      if (e.dataTransfer.files[0]) {
+        state.selectedFile = e.dataTransfer.files[0];
+        $("fileLabel").textContent = state.selectedFile.name;
+        $("analyzeBtn").disabled = false;
+      }
+    };
+
+    $("analyzeBtn").onclick = async () => {
+      if (!state.selectedFile) return;
+      $("analyzeBtn").disabled = true;
+      $("progressCard").classList.remove("hidden");
+      $("stageText").className = "font-medium text-sky-400";
+      $("stageText").textContent = "Subiendo audio...";
+      $("progressBar").style.width = "2%";
+
+      const fd = new FormData();
+      fd.append("file", state.selectedFile);
+      fd.append("overlap", $("overlapSelect").value);
+      fd.append("keep_stems", $("keepStemsCheck").checked ? "true" : "false");
+
+      try {
+        const res = await fetch(api("/api/analyze"), { method: "POST", body: fd });
+        const { job_id } = await res.json();
+        clearInterval(state.pollTimer);
+        state.pollTimer = setInterval(() => pollJob(job_id), 1200);
+        pollJob(job_id);
+      } catch (e) {
+        $("stageText").textContent = "Error al conectar con el backend";
+        $("analyzeBtn").disabled = false;
+      }
+    };
+
+    $("trMinus").onclick = () => { state.transpose = Math.max(-12, state.transpose - 1); $("trValue").textContent = state.transpose > 0 ? `+${state.transpose}` : state.transpose; fetchRetab(); };
+    $("trPlus").onclick = () => { state.transpose = Math.min(12, state.transpose + 1); $("trValue").textContent = state.transpose > 0 ? `+${state.transpose}` : state.transpose; fetchRetab(); };
+    $("capoMinus").onclick = () => { state.capo = Math.max(0, state.capo - 1); $("capoValue").textContent = state.capo; fetchRetab(); };
+    $("capoPlus").onclick = () => { state.capo = Math.min(12, state.capo + 1); $("capoValue").textContent = state.capo; fetchRetab(); };
+    $("tuningSelect").onchange = fetchRetab;
+    $("modeSelect").onchange = fetchRetab;
+    $("refreshSongsBtn").onclick = loadSongs;
+
+    $("copyTabBtn").onclick = async () => {
+      await navigator.clipboard.writeText(state.currentTab);
+      $("copyTabBtn").textContent = "¡Copiado!";
+      setTimeout(() => ($("copyTabBtn").textContent = "Copiar Tab"), 1500);
+    };
+
+    function downloadText(content, filename) {
+      const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+    }
+    $("dlTxtBtn").onclick = () => downloadText(state.currentTab, `${state.currentSlug}_tab.txt`);
+    $("dlAtexBtn").onclick = () => downloadText(state.currentAlphatex, `${state.currentSlug}.alphatex`);
+
+    // Modal de Logs
+    async function loadLogs() {
+      $("downloadLogsLink").href = api("/api/logs/download");
+      const res = await fetch(api("/api/logs/tail?lines=120"));
+      $("logsContent").textContent = await res.text();
+      $("logsContent").scrollTop = $("logsContent").scrollHeight;
+    }
+    $("openLogsBtn").onclick = () => { $("logsModal").classList.remove("hidden"); loadLogs(); };
+    $("closeLogsBtn").onclick = () => $("logsModal").classList.add("hidden");
+    $("refreshLogsBtn").onclick = loadLogs;
+
+    checkHealth();
+  </script>
+</body>
+</html>

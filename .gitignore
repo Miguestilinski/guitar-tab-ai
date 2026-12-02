@@ -1,0 +1,21 @@
+# Entorno virtual y caché de Python
+.venv/
+__pycache__/
+*.pyc
+
+# Audios, stems, tabs generadas y temporales de all-in-one
+uploads/
+outputs/
+demix/
+spec/
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.mid
+
+# Logs locales (pueden tener rutas de tu Mac)
+logs/
+
+# macOS / Editor
+.DS_Store

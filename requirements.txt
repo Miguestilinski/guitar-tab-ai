@@ -1,0 +1,11 @@
+mlx-audio-separator
+basic-pitch
+onnxruntime
+librosa
+soundfile
+numpy
+scipy
+pretty_midi
+fastapi
+uvicorn[standard]
+python-multipart
