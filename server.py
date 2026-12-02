@@ -104,7 +104,7 @@ def run_logged_subprocess(cmd: list[str], job_id: str, stage_progress_cb=None):
         raise RuntimeError(f"El subproceso falló con código {rc}: {cmd[0]}")
 
 
-def process_song_job(job_id: str, audio_path: Path, title: str, overlap: int, keep_stems: bool):
+def process_song_job(job_id: str, audio_path: Path, title: str, separator: str, keep_stems: bool):
     job = JOBS[job_id]
     t0 = time.perf_counter()
     py = sys.executable
@@ -115,23 +115,31 @@ def process_song_job(job_id: str, audio_path: Path, title: str, overlap: int, ke
     stems_dir.mkdir(parents=True, exist_ok=True)
 
     try:
-        # Estimar duración real del audio para calcular un ETA realista en M1 8GB
         try:
             dur_s = float(librosa.get_duration(path=str(audio_path)))
         except Exception:
             dur_s = 180.0
 
-        # Estimación empírica en M1 8GB según overlap (overlap=4 ~1.35x dur, overlap=2 ~0.7x dur)
-        est_sep = dur_s * (1.35 if overlap >= 4 else 0.72)
-        est_other = 38.0  # Basic Pitch (~10s) + all-in-one (~24s) + chords (~4s)
+        # Estimaciones empíricas en MacBook Air M1 8GB
+        if separator == "htdemucs_6s":
+            est_sep = dur_s * 0.14
+            sep_label = "htdemucs_6s MLX"
+        elif separator == "bs_roformer_hq":
+            est_sep = dur_s * 2.35
+            sep_label = "BS-RoFormer-SW (overlap 4)"
+        else:
+            est_sep = dur_s * 1.15
+            sep_label = "BS-RoFormer-SW (overlap 2)"
+
+        est_other = 38.0
         est_total = max(30.0, est_sep + est_other)
         job["audio_duration_s"] = round(dur_s, 1)
         job["eta_s"] = round(est_total)
 
-        append_log(f"=== Inicio análisis: '{title}' ({dur_s:.1f}s, overlap={overlap}) ===", job_id)
+        append_log(f"=== Inicio análisis: '{title}' ({dur_s:.1f}s, separator={separator}) ===", job_id)
 
         # ETAPA 1: Separación de guitarra (0% -> 65%)
-        job.update(stage="1/5 Separando guitarra (BS-RoFormer-SW MLX)", stage_index=1, progress=3)
+        job.update(stage=f"1/5 Separando guitarra ({sep_label})", stage_index=1, progress=3)
         if find_stem(stems_dir, "guitar"):
             append_log("Reutilizando stems existentes en _tmp_stems", job_id)
             job.update(progress=65, eta_s=round(est_other))
@@ -139,7 +147,7 @@ def process_song_job(job_id: str, audio_path: Path, title: str, overlap: int, ke
             t_sep = time.perf_counter()
 
             def on_sep_line(line: str):
-                m = re.search(r"MLX inference:\s+(\d+)%\|\S*\|\s*(\d+)/(\d+)", line)
+                m = re.search(r"(\d+)%\|\S*\|\s*(\d+)/(\d+)", line)
                 if m:
                     done, total = int(m.group(2)), max(int(m.group(3)), 1)
                     frac = done / total
@@ -149,8 +157,20 @@ def process_song_job(job_id: str, audio_path: Path, title: str, overlap: int, ke
                         rem_sep = (elapsed_sep / done) * (total - done)
                         job["eta_s"] = max(1, round(rem_sep + est_other))
 
-            run_logged_subprocess(
-                [
+            if separator == "htdemucs_6s":
+                sep_cmd = [
+                    "mlx-audio-separator",
+                    str(audio_path),
+                    "--model_filename",
+                    "htdemucs_6s.yaml",
+                    "--output_dir",
+                    str(stems_dir),
+                    "--output_format",
+                    "WAV",
+                ]
+            else:
+                overlap = 4 if separator == "bs_roformer_hq" else 2
+                sep_cmd = [
                     "mlx-audio-separator",
                     str(audio_path),
                     "--model_filename",
@@ -161,10 +181,9 @@ def process_song_job(job_id: str, audio_path: Path, title: str, overlap: int, ke
                     str(stems_dir),
                     "--output_format",
                     "WAV",
-                ],
-                job_id,
-                stage_progress_cb=on_sep_line,
-            )
+                ]
+
+            run_logged_subprocess(sep_cmd, job_id, stage_progress_cb=on_sep_line)
             job.update(progress=65, eta_s=round(est_other))
 
         guitar_wav = find_stem(stems_dir, "guitar")
@@ -311,6 +330,7 @@ class RetabRequest(BaseModel):
     tuning: str = "standard"
     capo: int = 0
     mode: str = "redesign"  # "redesign" o "shift"
+    voicing: str = "open"   # "open", "low_mid" (6ta-3ra), "mid_neck" (5-12)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -328,7 +348,7 @@ def health():
 @app.post("/api/analyze")
 async def start_analysis(
     file: UploadFile = File(...),
-    overlap: int = Form(2),
+    separator: str = Form("htdemucs_6s"),
     keep_stems: bool = Form(False),
 ):
     if not file.filename:
@@ -358,7 +378,7 @@ async def start_analysis(
 
     t = threading.Thread(
         target=process_song_job,
-        args=(job_id, saved_audio, title, overlap, keep_stems),
+        args=(job_id, saved_audio, title, separator, keep_stems),
         daemon=True,
     )
     t.start()
@@ -410,6 +430,7 @@ def retab_song(slug: str, req: RetabRequest):
             tuning_spec=req.tuning,
             capo=req.capo,
             mode=req.mode,
+            voicing=req.voicing,
         )
     except ValueError as e:
         raise HTTPException(400, str(e))

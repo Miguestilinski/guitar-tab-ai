@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Guitar Tab AI — Tablaturas, Acordes y Transposición</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@coderline/alphatab@latest/dist/alphaTab.min.js"></script>
   <style>
+    .at-cursor-bar { background: rgba(56, 189, 248, 0.18); }
+    .at-cursor-beat { background: rgba(56, 189, 248, 0.75); width: 3px; }
     .tab-pre {
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 13px;
@@ -76,10 +79,11 @@
 
         <div class="grid grid-cols-2 gap-3 text-xs">
           <div>
-            <label class="block text-slate-400 mb-1">Velocidad / Calidad</label>
-            <select id="overlapSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-slate-200">
-              <option value="2" selected>Rápido (~2 min, overlap 2)</option>
-              <option value="4">Máxima calidad (~4 min, overlap 4)</option>
+            <label class="block text-slate-400 mb-1">Separador / Velocidad</label>
+            <select id="separatorSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-slate-200">
+              <option value="htdemucs_6s" selected>Ultra rápido (~1 min, htdemucs_6s MLX)</option>
+              <option value="bs_roformer_fast">Alta calidad (~4-5 min, BS-RoFormer o2)</option>
+              <option value="bs_roformer_hq">Máxima calidad (~10 min, BS-RoFormer o4)</option>
             </select>
           </div>
           <div class="flex items-end pb-1.5">
@@ -160,8 +164,8 @@
           </div>
         </div>
 
-        <!-- Controles de transposición, afinación y cejillo -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-800 text-xs">
+        <!-- Controles de transposición, afinación, zona y cejillo -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-3 border-t border-slate-800 text-xs">
           <!-- Transponer -->
           <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
             <span class="text-slate-400 block mb-1.5">Transponer (semitonos)</span>
@@ -195,6 +199,16 @@
             </select>
           </div>
 
+          <!-- Zona / Cuerdas del mástil -->
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+            <label class="text-slate-400 block mb-1.5">Zona / Cuerdas</label>
+            <select id="voicingSelect" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200">
+              <option value="open">Abierta (trastes 0–5)</option>
+              <option value="low_mid">Cuerdas 6ta–3ra (arpegios)</option>
+              <option value="mid_neck">Zona media (trastes 5–12)</option>
+            </select>
+          </div>
+
           <!-- Cejillo (Capo) -->
           <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
             <span class="text-slate-400 block mb-1.5">Cejillo (Capo)</span>
@@ -209,10 +223,32 @@
         <div id="strategyBanner" class="hidden text-xs px-3 py-2 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-300"></div>
       </div>
 
-      <!-- Visor de tablatura -->
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto min-h-[420px]">
-        <div id="tabViewer" class="tab-pre whitespace-pre text-slate-200">
-          <span class="text-slate-500">Aquí aparecerá la tablatura con secciones y acordes...</span>
+      <!-- Visor de tablatura (ASCII + alphaTab interactivo) -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden min-h-[420px]">
+        <div class="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-950/60">
+          <div class="flex gap-1.5 text-xs">
+            <button id="viewAsciiBtn" class="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-semibold">Tab ASCII</button>
+            <button id="viewAlphaBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium">Partitura + Audio (alphaTab)</button>
+          </div>
+          <div id="alphaControls" class="hidden flex items-center gap-2 text-xs">
+            <button id="atPlayBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold">▶ Play / Pausa</button>
+            <button id="atStopBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">■ Stop</button>
+            <select id="atSpeedSelect" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-slate-200">
+              <option value="0.5">0.5x</option>
+              <option value="0.75">0.75x</option>
+              <option value="1" selected>1.0x</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="asciiContainer" class="p-5 overflow-x-auto">
+          <div id="tabViewer" class="tab-pre whitespace-pre text-slate-200">
+            <span class="text-slate-500">Aquí aparecerá la tablatura con secciones y acordes...</span>
+          </div>
+        </div>
+
+        <div id="alphaContainer" class="hidden p-4 bg-white text-slate-900 overflow-x-auto min-h-[420px]">
+          <div id="alphaTabMount"></div>
         </div>
       </div>
     </section>
@@ -247,6 +283,8 @@
       transpose: 0,
       capo: 0,
       pollTimer: null,
+      viewMode: "ascii",
+      atApi: null,
     };
 
     $("apiUrlInput").value = state.apiBase || location.origin;
@@ -324,10 +362,25 @@
       $("capoValue").textContent = "0";
       $("tuningSelect").value = "standard";
       $("modeSelect").value = "redesign";
+      $("voicingSelect").value = "open";
       loadSongs();
       await fetchRetab();
     }
     window.openSong = openSong;
+
+    function renderAlphaTabScore() {
+      if (!state.currentAlphatex || typeof alphaTab === "undefined") return;
+      if (!state.atApi) {
+        state.atApi = new alphaTab.AlphaTabApi($("alphaTabMount"), {
+          core: { tex: true },
+          player: {
+            enablePlayer: true,
+            soundFont: "https://cdn.jsdelivr.net/npm/@coderline/alphatab@latest/dist/soundfont/sonivox.sf2",
+          },
+        });
+      }
+      state.atApi.tex(state.currentAlphatex);
+    }
 
     async function fetchRetab() {
       if (!state.currentSlug) return;
@@ -336,6 +389,7 @@
         tuning: $("tuningSelect").value,
         capo: state.capo,
         mode: $("modeSelect").value,
+        voicing: $("voicingSelect").value,
       };
       const res = await fetch(api(`/api/songs/${state.currentSlug}/retab`), {
         method: "POST",
@@ -360,6 +414,7 @@
       $("copyTabBtn").disabled = false;
       $("dlTxtBtn").disabled = false;
       $("dlAtexBtn").disabled = false;
+      if (state.viewMode === "alphatab") renderAlphaTabScore();
     }
 
     function updateStepList(stageIndex) {
@@ -434,7 +489,7 @@
 
       const fd = new FormData();
       fd.append("file", state.selectedFile);
-      fd.append("overlap", $("overlapSelect").value);
+      fd.append("separator", $("separatorSelect").value);
       fd.append("keep_stems", $("keepStemsCheck").checked ? "true" : "false");
 
       try {
@@ -455,7 +510,29 @@
     $("capoPlus").onclick = () => { state.capo = Math.min(12, state.capo + 1); $("capoValue").textContent = state.capo; fetchRetab(); };
     $("tuningSelect").onchange = fetchRetab;
     $("modeSelect").onchange = fetchRetab;
+    $("voicingSelect").onchange = fetchRetab;
     $("refreshSongsBtn").onclick = loadSongs;
+
+    $("viewAsciiBtn").onclick = () => {
+      state.viewMode = "ascii";
+      $("asciiContainer").classList.remove("hidden");
+      $("alphaContainer").classList.add("hidden");
+      $("alphaControls").classList.add("hidden");
+      $("viewAsciiBtn").className = "px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-semibold";
+      $("viewAlphaBtn").className = "px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium";
+    };
+    $("viewAlphaBtn").onclick = () => {
+      state.viewMode = "alphatab";
+      $("asciiContainer").classList.add("hidden");
+      $("alphaContainer").classList.remove("hidden");
+      $("alphaControls").classList.remove("hidden");
+      $("viewAlphaBtn").className = "px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-semibold";
+      $("viewAsciiBtn").className = "px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium";
+      renderAlphaTabScore();
+    };
+    $("atPlayBtn").onclick = () => { if (state.atApi) state.atApi.playPause(); };
+    $("atStopBtn").onclick = () => { if (state.atApi) state.atApi.stop(); };
+    $("atSpeedSelect").onchange = (e) => { if (state.atApi) state.atApi.playbackSpeed = parseFloat(e.target.value); };
 
     $("copyTabBtn").onclick = async () => {
       await navigator.clipboard.writeText(state.currentTab);

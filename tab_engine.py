@@ -153,14 +153,27 @@ def hand_center(fingering: list[tuple[int, int]]) -> float:
     return sum(pressed) / len(pressed) if pressed else 0.0
 
 
-def static_cost(fingering: list[tuple[int, int]]) -> float:
+def static_cost(fingering: list[tuple[int, int]], voicing: str = "open") -> float:
     pressed = [f for _, f in fingering if f > 0]
+    span = (max(pressed) - min(pressed)) if pressed else 0
+    avg_fret = (sum(pressed) / len(pressed)) if pressed else 0.0
+
+    if voicing == "low_mid":
+        # Prioriza cuerdas 6ta a 3ra (s_idx 0..3) y permite deslizar en 3ra/4ta hasta traste 14
+        treble_penalty = sum(5.5 for s_idx, _ in fingering if s_idx >= 4)
+        high_penalty = sum(2.5 for f in pressed if f > 14)
+        return span * 1.4 + avg_fret * 0.08 + treble_penalty + high_penalty
+
+    if voicing == "mid_neck":
+        # Prefiere la zona media del mástil (trastes 5 a 12)
+        center_dist = abs(avg_fret - 7.5) if pressed else 2.5
+        high_penalty = sum(2.5 for f in pressed if f > 15)
+        return span * 1.5 + center_dist * 0.45 + high_penalty
+
+    # voicing == "open" (default): posición abierta 0-5
     if not pressed:
-        return 0.0  # Cuerdas al aire son muy cómodas
-    span = max(pressed) - min(pressed)
-    avg_fret = sum(pressed) / len(pressed)
+        return 0.0
     high_penalty = sum(2.5 for f in pressed if f > 12)
-    # Preferir trastes bajos/medios, aperturas cómodas y evitar saltos innecesarios sobre traste 12
     return span * 1.6 + avg_fret * 0.35 + high_penalty
 
 
@@ -170,26 +183,28 @@ def optimize_tab(
     tuning_spec: str = "standard",
     capo: int = 0,
     mode: str = "redesign",
+    voicing: str = "open",
 ) -> tuple[list[TabEvent], list[str], dict]:
     """
     Convierte notas MIDI a eventos de tablatura optimizados.
     - mode="redesign": rediseña todo el arreglo con Viterbi para la nueva tonalidad/afinación.
     - mode="shift": intenta sumar/restar `transpose` directo a los trastes originales;
       si algún traste queda < 0 (por cuerdas al aire 0) o > 22, rediseña automáticamente.
+    - voicing: "open" (trastes 0-5), "low_mid" (cuerdas 6ta-3ra), "mid_neck" (trastes 5-12).
     """
     base_strings, string_labels = parse_tuning(tuning_spec)
     effective_open = [m + capo for m in base_strings]
 
-    # Modo "shift": solo válido si mantenemos afinación estándar y no hay capo
     if mode == "shift" and transpose != 0 and tuning_spec == "standard" and capo == 0:
-        base_events, _, base_meta = optimize_tab(notes, transpose=0, tuning_spec="standard", capo=0, mode="redesign")
+        base_events, _, base_meta = optimize_tab(
+            notes, transpose=0, tuning_spec="standard", capo=0, mode="redesign", voicing=voicing
+        )
         can_pure_shift = True
         shifted_events = []
         for ev in base_events:
             new_frets = []
             for s_idx, fret in ev.frets:
                 nf = fret + transpose
-                # Si la tab original tenía cuerda al aire (0) y subimos, o bajamos por debajo de 0, hay que rediseñar
                 if fret == 0 or nf < 0 or nf > 22:
                     can_pure_shift = False
                     break
@@ -204,8 +219,9 @@ def optimize_tab(
                 "strategy_used": "pure_shift",
                 "note": "Transposición directa sumando/restando trastes (sin cuerdas al aire).",
             }
-        # Si chocó con un 0 o salió de rango, rediseñamos el arreglo completo
-        events, labels, meta = optimize_tab(notes, transpose=transpose, tuning_spec=tuning_spec, capo=capo, mode="redesign")
+        events, labels, meta = optimize_tab(
+            notes, transpose=transpose, tuning_spec=tuning_spec, capo=capo, mode="redesign", voicing=voicing
+        )
         meta["strategy_used"] = "auto_redesigned"
         meta["note"] = "Había cuerdas al aire (0) o trastes fuera de rango: se rediseñó el arreglo completo."
         return events, labels, meta
@@ -240,21 +256,20 @@ def optimize_tab(
         return [], string_labels, out_of_range
 
     # Programación dinámica (Viterbi) para minimizar saltos de mano a lo largo de la canción
-    dp = [[static_cost(c) for c in all_candidates[0]]]
+    dp = [[static_cost(c, voicing) for c in all_candidates[0]]]
     ptr = [[0] * len(all_candidates[0])]
 
     for i in range(1, len(all_candidates)):
         prev_cands = all_candidates[i - 1]
         curr_cands = all_candidates[i]
         dt = max(kept_groups[i][0]["start"] - kept_groups[i - 1][0]["start"], 0.05)
-        # Si hay pausa larga (>1.5s), mover la mano cuesta menos
-        jump_weight = 0.5 if dt > 1.5 else 1.5
+        jump_weight = 0.5 if dt > 1.5 else (0.9 if voicing == "low_mid" else 1.5)
 
         row_dp = []
         row_ptr = []
         for curr in curr_cands:
             c_center = hand_center(curr)
-            c_stat = static_cost(curr)
+            c_stat = static_cost(curr, voicing)
             best_cost = math.inf
             best_j = 0
             for j, prev in enumerate(prev_cands):
@@ -413,6 +428,7 @@ def render_alphatex(
     header = [
         f'\\title "{title}"',
         f"\\tempo {int(round(bpm))}",
+        "\\instrument 25",
         f"\\tuning {' '.join(tuning_names)}",
         f"\\capo {capo}",
         ".",
