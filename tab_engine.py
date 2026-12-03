@@ -78,7 +78,7 @@ class TabEvent:
     frets: list[tuple[int, int]]
 
 
-def group_simultaneous_notes(notes: list[dict], window_s: float = 0.045) -> list[list[dict]]:
+def group_simultaneous_notes(notes: list[dict], window_s: float = 0.055) -> list[list[dict]]:
     """Agrupa notas que suenan juntas (acordes/rasgueos) dentro de una ventana de 45 ms."""
     if not notes:
         return []
@@ -148,9 +148,10 @@ def candidate_fingerings(
     return results
 
 
-def hand_center(fingering: list[tuple[int, int]]) -> float:
+def hand_center(fingering: list[tuple[int, int]]) -> float | None:
     pressed = [f for _, f in fingering if f > 0]
-    return sum(pressed) / len(pressed) if pressed else 0.0
+    # None = solo cuerdas al aire (la mano izquierda no necesita desplazarse)
+    return (sum(pressed) / len(pressed)) if pressed else None
 
 
 def static_cost(fingering: list[tuple[int, int]], voicing: str = "open") -> float:
@@ -159,10 +160,20 @@ def static_cost(fingering: list[tuple[int, int]], voicing: str = "open") -> floa
     avg_fret = (sum(pressed) / len(pressed)) if pressed else 0.0
 
     if voicing == "low_mid":
-        # Prioriza cuerdas 6ta a 3ra (s_idx 0..3) y permite deslizar en 3ra/4ta hasta traste 14
-        treble_penalty = sum(5.5 for s_idx, _ in fingering if s_idx >= 4)
-        high_penalty = sum(2.5 for f in pressed if f > 14)
-        return span * 1.4 + avg_fret * 0.08 + treble_penalty + high_penalty
+        # Estilo arpegio 6ta-4ta-3ra: penaliza pisar 1ra/2da/5ta, pero permite 2da al aire (0) como en DADGAD
+        off_string = 0.0
+        for s_idx, f in fingering:
+            if s_idx == 5:
+                off_string += 8.0 if f > 0 else 4.0
+            elif s_idx == 4:
+                off_string += 7.5 if f > 0 else 1.2
+            elif s_idx == 1:
+                off_string += 5.0 if f > 0 else 3.5
+        open_drone_bonus = sum(-1.8 for s_idx, f in fingering if f == 0 and s_idx in (0, 2))
+        # Evita trastes >=12 en cuerdas graves (6ta-4ta) cuando existen opciones al aire o en 3ra cuerda
+        muddy_high_bass = sum(3.5 for s_idx, f in fingering if s_idx in (0, 1, 2) and f >= 12)
+        high_penalty = sum(3.0 for f in pressed if f > 14)
+        return span * 1.6 + avg_fret * 0.04 + off_string + open_drone_bonus + muddy_high_bass + high_penalty
 
     if voicing == "mid_neck":
         # Prefiere la zona media del mástil (trastes 5 a 12)
@@ -263,7 +274,7 @@ def optimize_tab(
         prev_cands = all_candidates[i - 1]
         curr_cands = all_candidates[i]
         dt = max(kept_groups[i][0]["start"] - kept_groups[i - 1][0]["start"], 0.05)
-        jump_weight = 0.5 if dt > 1.5 else (0.9 if voicing == "low_mid" else 1.5)
+        jump_weight = 0.25 if dt > 0.8 else (0.6 if voicing == "low_mid" else 1.5)
 
         row_dp = []
         row_ptr = []
@@ -273,7 +284,15 @@ def optimize_tab(
             best_cost = math.inf
             best_j = 0
             for j, prev in enumerate(prev_cands):
-                move = abs(c_center - hand_center(prev)) * jump_weight
+                p_center = hand_center(prev)
+                if c_center is None or p_center is None:
+                    move = 0.0
+                else:
+                    dist = abs(c_center - p_center)
+                    move = dist * jump_weight
+                    # Restricción física: saltar >4 trastes en <180ms es imposible con la mano izquierda
+                    if dt < 0.18 and dist > 4:
+                        move += 18.0 + (dist - 4) * 3.0
                 total = dp[i - 1][j] + move + c_stat
                 if total < best_cost:
                     best_cost = total
@@ -383,11 +402,19 @@ def render_ultimate_guitar_ascii(
                         if slot == 0 or ch != bar_chords[0]:
                             bar_chords[slot] = ch
 
+                slot_pressed: list[list[int]] = [[] for _ in range(slots_per_bar)]
                 for ev in bar["events"]:
                     rel = (ev.time - bar["start"]) / b_dur
                     slot = min(slots_per_bar - 1, max(0, int(round(rel * slots_per_bar))))
+                    ev_pressed = [f for _, f in ev.frets if f > 0]
+                    # Si al combinar con lo que ya cayó en este slot el estiramiento supera 4 trastes, mover al slot vecino
+                    combined = slot_pressed[slot] + ev_pressed
+                    if slot_pressed[slot] and combined and (max(combined) - min(combined) > 4):
+                        if slot + 1 < slots_per_bar:
+                            slot += 1
                     for s_idx, fret in ev.frets:
                         grid[s_idx][slot] = f"{fret}-" if fret >= 10 else f"{fret}--"
+                    slot_pressed[slot].extend(ev_pressed)
 
                 # Construir línea de acordes alineada (3 caracteres por slot)
                 bar_chars = [" "] * (slots_per_bar * slot_w)

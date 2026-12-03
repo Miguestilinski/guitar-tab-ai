@@ -82,7 +82,7 @@
             <label class="block text-slate-400 mb-1">Separador / Velocidad</label>
             <select id="separatorSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-slate-200">
               <option value="htdemucs_6s" selected>Ultra rápido (~1 min, htdemucs_6s MLX)</option>
-              <option value="bs_roformer_fast">Alta calidad (~4-5 min, BS-RoFormer o2)</option>
+              <option value="bs_roformer_fast">Alta calidad (~4-5 min, BS-RoFormer o8)</option>
               <option value="bs_roformer_hq">Máxima calidad (~10 min, BS-RoFormer o4)</option>
             </select>
           </div>
@@ -434,7 +434,7 @@
       $("progressBar").style.width = `${Math.max(2, job.progress)}%`;
       $("elapsedText").textContent = fmtSec(job.elapsed_s);
       $("etaText").textContent = job.status === "completed" ? "0s" : fmtSec(job.eta_s);
-      updateStepList(job.stage_index || 0);
+      updateStepList(job.status === "completed" ? 6 : (job.stage_index || 0));
       $("liveLogBox").textContent = (job.recent_logs || []).slice(-6).join("\n");
       $("liveLogBox").scrollTop = $("liveLogBox").scrollHeight;
 

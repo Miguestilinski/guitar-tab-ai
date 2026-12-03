@@ -129,7 +129,7 @@ def process_song_job(job_id: str, audio_path: Path, title: str, separator: str, 
             sep_label = "BS-RoFormer-SW (overlap 4)"
         else:
             est_sep = dur_s * 1.15
-            sep_label = "BS-RoFormer-SW (overlap 2)"
+            sep_label = "BS-RoFormer-SW (overlap 8)"
 
         est_other = 38.0
         est_total = max(30.0, est_sep + est_other)
@@ -144,17 +144,26 @@ def process_song_job(job_id: str, audio_path: Path, title: str, separator: str, 
             append_log("Reutilizando stems existentes en _tmp_stems", job_id)
             job.update(progress=65, eta_s=round(est_other))
         else:
-            t_sep = time.perf_counter()
+            last_chunk_ts = [time.perf_counter()]
+            recent_chunk_dts: list[float] = []
 
             def on_sep_line(line: str):
-                m = re.search(r"(\d+)%\|\S*\|\s*(\d+)/(\d+)", line)
+                # [^|]* acepta espacios dentro de la barra de tqdm
+                m = re.search(r"(\d+)%\|[^|]*\|\s*(\d+)/(\d+)", line)
                 if m:
                     done, total = int(m.group(2)), max(int(m.group(3)), 1)
                     frac = done / total
                     job["progress"] = min(64, int(5 + frac * 60))
-                    if done > 0:
-                        elapsed_sep = time.perf_counter() - t_sep
-                        rem_sep = (elapsed_sep / done) * (total - done)
+                    now = time.perf_counter()
+                    dt = now - last_chunk_ts[0]
+                    last_chunk_ts[0] = now
+                    # Ignorar pausas largas (ej. si el Mac se suspendió)
+                    if done > 0 and 0.2 < dt < 60.0:
+                        recent_chunk_dts.append(dt)
+                        recent_chunk_dts[:] = recent_chunk_dts[-8:]
+                    if recent_chunk_dts:
+                        avg_dt = sum(recent_chunk_dts) / len(recent_chunk_dts)
+                        rem_sep = avg_dt * (total - done)
                         job["eta_s"] = max(1, round(rem_sep + est_other))
 
             if separator == "htdemucs_6s":
@@ -169,7 +178,8 @@ def process_song_job(job_id: str, audio_path: Path, title: str, separator: str, 
                     "WAV",
                 ]
             else:
-                overlap = 4 if separator == "bs_roformer_hq" else 2
+                # En MDXC/RoFormer: mayor overlap = menos chunks (8 = rápido ~31 chunks, 4 = ~62 chunks)
+                overlap = 4 if separator == "bs_roformer_hq" else 8
                 sep_cmd = [
                     "mlx-audio-separator",
                     str(audio_path),
