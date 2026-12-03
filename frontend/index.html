@@ -380,6 +380,14 @@
             </div>
           </div>
 
+          <!-- Diagramas de acordes (estilo GuitarZero2Hero) -->
+          <div id="chordDiagramsBar" class="hidden pb-3 border-b border-slate-100">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+              Acordes en esta afinación · clic para escuchar
+            </div>
+            <div id="chordDiagramsList" class="flex flex-wrap gap-3"></div>
+          </div>
+
           <!-- Lienzo de tablatura (hoja blanca TabMaker) -->
           <div id="tabEditor" tabindex="0" class="space-y-6 min-h-[300px] pb-2 focus:outline-none tab-grid-font">
             <p class="text-slate-400 text-sm font-sans">Selecciona o sube una canción para abrir el editor interactivo...</p>
@@ -438,6 +446,7 @@
   </div>
 
   <script src="scripts/audio.js"></script>
+  <script src="scripts/chords_ui.js"></script>
   <script src="scripts/editor.js"></script>
   <script src="scripts/app.js"></script>
 </body>

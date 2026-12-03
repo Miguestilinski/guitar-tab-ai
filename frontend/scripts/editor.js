@@ -148,6 +148,7 @@
       .join("");
 
     mount.innerHTML = html;
+    if (window.ChordDiagrams) window.ChordDiagrams.render(state);
     renderFretboard(state);
   }
 
