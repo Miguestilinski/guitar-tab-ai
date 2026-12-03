@@ -1,7 +1,7 @@
 // frontend/js/audio.js
 (() => {
   const SAMPLES_BASE =
-    "https://cdn.jsdelivr.net/gh/nbrosowsky/tonejs-instruments@master/samples/";
+    "https://nbrosowsky.github.io/tonejs-instruments/samples/";
   const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const LABELS = {
     "guitar-acoustic": "Acústica",
