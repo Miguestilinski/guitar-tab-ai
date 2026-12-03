@@ -40,9 +40,9 @@ def transcribe_guitar(
     audio_path: Path,
     out_midi: Path,
     out_json: Path,
-    onset_threshold: float = 0.55,
-    frame_threshold: float = 0.40,
-    min_note_ms: float = 80.0,
+    onset_threshold: float = 0.42,
+    frame_threshold: float = 0.35,
+    min_note_ms: float = 60.0,
     min_freq: float = 70.0,    # ~C#2 (cubre hasta afinaciones graves como Drop C)
     max_freq: float = 1200.0,  # ~D6 (evita falsos armónicos ultra agudos)
 ):
@@ -85,8 +85,8 @@ if __name__ == "__main__":
     parser.add_argument("--audio", required=True, type=Path)
     parser.add_argument("--out-midi", required=True, type=Path)
     parser.add_argument("--out-json", required=True, type=Path)
-    parser.add_argument("--onset", type=float, default=0.55)
-    parser.add_argument("--frame", type=float, default=0.40)
+    parser.add_argument("--onset", type=float, default=0.42)
+    parser.add_argument("--frame", type=float, default=0.35)
     args = parser.parse_args()
 
     transcribe_guitar(

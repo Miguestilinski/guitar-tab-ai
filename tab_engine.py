@@ -238,22 +238,35 @@ def optimize_tab(
         meta["note"] = "Había cuerdas al aire (0) o trastes fuera de rango: se rediseñó el arreglo completo."
         return events, labels, meta
 
-    # 1) Filtrar resonancias débiles por debajo de min_velocity
-    strong_notes = [n for n in notes if n.get("velocity", 0.5) >= min_velocity]
+    # 1) Umbral adaptativo por ventana local (±2.5s): respeta secciones suaves (Intro) y limpia fuerte en Coro
+    ratio = 0.45 + max(0.0, (min_velocity - 0.35) / 0.25) * 0.35
+    strong_notes = []
+    for n in notes:
+        t = n["start"]
+        dur = n["end"] - n["start"]
+        vel = n.get("velocity", 0.5)
+        local_vels = sorted(x.get("velocity", 0.5) for x in notes if abs(x["start"] - t) <= 2.5)
+        local_p90 = local_vels[int(0.9 * (len(local_vels) - 1))] if local_vels else 0.6
+        local_thresh = max(0.32, local_p90 * ratio)
+        if vel < local_thresh:
+            continue
+        if dur < 0.085 and vel < local_p90 * 0.85:
+            continue
+        strong_notes.append(n)
     if not strong_notes:
         strong_notes = notes
 
-    # 2) Filtrar armónicos simpáticos de octava (+12 st) generados por los bajos de la 6ta/5ta cuerda
+    # 2) Filtrar armónicos simpáticos +12 (octava) y +19 (octava + quinta, ej. D2 -> A3) de cuerdas graves
     cleaned_notes = []
     for n in strong_notes:
         is_bass_overtone = False
-        if 50 <= n["pitch"] <= 64:
-            for other in strong_notes:
-                if abs(other["start"] - n["start"]) <= 0.06:
-                    if other["pitch"] <= 50 and (n["pitch"] - other["pitch"]) == 12:
-                        if other.get("velocity", 0.5) >= n.get("velocity", 0.5) * 1.1:
-                            is_bass_overtone = True
-                            break
+        for other in strong_notes:
+            if abs(other["start"] - n["start"]) <= 0.065:
+                diff = n["pitch"] - other["pitch"]
+                if diff in (12, 19) and other["pitch"] <= 52:
+                    if other.get("velocity", 0.5) >= n.get("velocity", 0.5) * 1.02:
+                        is_bass_overtone = True
+                        break
         if not is_bass_overtone:
             cleaned_notes.append(n)
 
