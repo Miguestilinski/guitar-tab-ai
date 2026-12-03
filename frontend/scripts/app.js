@@ -322,8 +322,14 @@
   $("closeLogsBtn").onclick = () => $("logsModal").classList.add("hidden");
   $("refreshLogsBtn").onclick = loadLogs;
 
-  // Inicialización
+  // Inicialización (el audio se precarga en el primer clic o tecla para cumplir autoplay de Chrome)
   window.TabEditor.bindEvents(state);
-  window.GuitarAudio.init("guitar-acoustic");
+  const bootAudioOnce = () => {
+    window.GuitarAudio.init($("instrumentSelect")?.value || "guitar-acoustic");
+    window.removeEventListener("pointerdown", bootAudioOnce);
+    window.removeEventListener("keydown", bootAudioOnce);
+  };
+  window.addEventListener("pointerdown", bootAudioOnce, { once: true });
+  window.addEventListener("keydown", bootAudioOnce, { once: true });
   checkHealth();
 })();
