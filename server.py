@@ -25,7 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel
 
-from tab_engine import optimize_tab, render_alphatex, render_ultimate_guitar_ascii
+from tab_engine import build_structured_tab, optimize_tab, render_alphatex, render_ultimate_guitar_ascii
 
 BASE_DIR = Path(__file__).parent.resolve()
 OUTPUTS_DIR = BASE_DIR / "outputs"
@@ -462,6 +462,15 @@ def retab_song(slug: str, req: RetabRequest):
         title=data["title"],
         capo=req.capo,
     )
+    structured = build_structured_tab(
+        events=events,
+        string_labels=labels,
+        structure=data["structure"],
+        chords=data["chords"],
+        transpose=req.transpose,
+        tuning_spec=req.tuning,
+        capo=req.capo,
+    )
     return {
         "slug": slug,
         "title": data["title"],
@@ -470,6 +479,7 @@ def retab_song(slug: str, req: RetabRequest):
         "meta": meta,
         "ascii_tab": ascii_tab,
         "alphatex": alphatex,
+        "structured": structured,
     }
 
 

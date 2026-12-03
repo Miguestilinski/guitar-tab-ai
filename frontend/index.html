@@ -5,18 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Guitar Tab AI — Tablaturas, Acordes y Transposición</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@coderline/alphatab@latest/dist/alphaTab.min.js"></script>
   <style>
-    .at-cursor-bar { background: rgba(56, 189, 248, 0.18); }
-    .at-cursor-beat { background: rgba(56, 189, 248, 0.75); width: 3px; }
-    .tab-pre {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 13px;
-      line-height: 1.45;
-      tab-size: 4;
+    .tab-grid-font { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .tab-cell {
+      width: 24px; height: 22px; display: flex; align-items: center; justify-content: center;
+      font-size: 12px; cursor: pointer; position: relative; user-select: none;
     }
-    .chord-line { color: #38bdf8; font-weight: 700; }
-    .section-line { color: #f59e0b; font-weight: 700; margin-top: 0.75rem; display: inline-block; }
+    .tab-cell::before {
+      content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px;
+      background: #334155; z-index: 0;
+    }
+    .tab-cell span { position: relative; z-index: 1; padding: 0 2px; border-radius: 3px; }
+    .tab-cell.has-val span { background: #0f172a; color: #f8fafc; font-weight: 700; }
+    .tab-col-selected { background: rgba(56, 189, 248, 0.14); }
+    .tab-cell-active { outline: 2px solid #38bdf8; outline-offset: -2px; border-radius: 4px; background: rgba(56, 189, 248, 0.28); }
+    .tab-col-playing { background: rgba(52, 211, 153, 0.25) !important; }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
@@ -223,32 +226,41 @@
         <div id="strategyBanner" class="hidden text-xs px-3 py-2 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-300"></div>
       </div>
 
-      <!-- Visor de tablatura (ASCII + alphaTab interactivo) -->
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden min-h-[420px]">
-        <div class="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-950/60">
-          <div class="flex gap-1.5 text-xs">
-            <button id="viewAsciiBtn" class="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-semibold">Tab ASCII</button>
-            <button id="viewAlphaBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium">Partitura + Audio (alphaTab)</button>
+      <!-- Editor interactivo estilo TabMaker + Reproductor Web Audio -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden min-h-[460px]">
+        <!-- Barra de reproducción y edición rápida -->
+        <div class="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-950/70 text-xs">
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="playBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold">
+              ▶ Play (Space)
+            </button>
+            <button id="stopBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">
+              ■ Stop
+            </button>
+            <button id="loopBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">
+              ∞ Loop: OFF (L)
+            </button>
+            <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1">
+              <span class="text-slate-400">BPM</span>
+              <button id="bpmMinus" class="px-1.5 hover:text-sky-400 font-bold">−</button>
+              <span id="bpmDisplay" class="font-mono font-bold text-sky-400 w-8 text-center">94</span>
+              <button id="bpmPlus" class="px-1.5 hover:text-sky-400 font-bold">+</button>
+            </div>
           </div>
-          <div id="alphaControls" class="hidden flex items-center gap-2 text-xs">
-            <button id="atPlayBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold">▶ Play / Pausa</button>
-            <button id="atStopBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">■ Stop</button>
-            <select id="atSpeedSelect" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-slate-200">
-              <option value="0.5">0.5x</option>
-              <option value="0.75">0.75x</option>
-              <option value="1" selected>1.0x</option>
-            </select>
+
+          <div class="flex items-center gap-1.5">
+            <button id="undoBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700" title="Deshacer (Cmd+Z)">
+              ↶ Deshacer
+            </button>
+            <span class="hidden sm:inline text-[11px] text-slate-400 ml-1">
+              ←→↑↓ navegar · 0-9 traste · x/h/p/\~ · Backspace borrar
+            </span>
           </div>
         </div>
 
-        <div id="asciiContainer" class="p-5 overflow-x-auto">
-          <div id="tabViewer" class="tab-pre whitespace-pre text-slate-200">
-            <span class="text-slate-500">Aquí aparecerá la tablatura con secciones y acordes...</span>
-          </div>
-        </div>
-
-        <div id="alphaContainer" class="hidden p-4 bg-white text-slate-900 overflow-x-auto min-h-[420px]">
-          <div id="alphaTabMount"></div>
+        <!-- Contenedor de secciones editables -->
+        <div id="tabEditor" tabindex="0" class="p-4 overflow-x-auto space-y-6 focus:outline-none tab-grid-font">
+          <p class="text-slate-500 text-sm">Selecciona o sube una canción para abrir el editor interactivo...</p>
         </div>
       </div>
     </section>
@@ -283,8 +295,18 @@
       transpose: 0,
       capo: 0,
       pollTimer: null,
-      viewMode: "ascii",
-      atApi: null,
+      structured: null,     // { bpm, slots_per_bar, string_labels, open_midis, sections }
+      sel: { sec: 0, bar: 0, col: 0, row: 0 },
+      undoStack: [],
+      clipboardCol: null,
+      lastDigitTime: 0,
+      isPlaying: false,
+      loopAll: false,
+      loopSectionIdx: null,
+      playBpm: 94,
+      playTimer: null,
+      playCursor: null,
+      audioCtx: null,
     };
 
     $("apiUrlInput").value = state.apiBase || location.origin;
@@ -368,22 +390,219 @@
     }
     window.openSong = openSong;
 
-    function renderAlphaTabScore() {
-      if (!state.currentAlphatex || typeof alphaTab === "undefined") return;
-      if (!state.atApi) {
-        state.atApi = new alphaTab.AlphaTabApi($("alphaTabMount"), {
-          core: { tex: true },
-          player: {
-            enablePlayer: true,
-            soundFont: "https://cdn.jsdelivr.net/npm/@coderline/alphatab@latest/dist/soundfont/sonivox.sf2",
-          },
-        });
+    // --- Sintetizador de guitarra acústica (Web Audio API, sin archivos externos) ---
+    function pluckString(midiNote, when = 0) {
+      if (!state.audioCtx) state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const ctx = state.audioCtx;
+      if (ctx.state === "suspended") ctx.resume();
+      const t = Math.max(ctx.currentTime, when);
+      const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
+
+      const osc = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      osc.type = "triangle";
+      osc2.type = "sawtooth";
+      osc.frequency.setValueAtTime(freq, t);
+      osc2.frequency.setValueAtTime(freq, t);
+
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(Math.min(4200, freq * 6), t);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(350, freq * 1.4), t + 0.45);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.18, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.65);
+
+      const mix2 = ctx.createGain();
+      mix2.gain.value = 0.25;
+      osc.connect(filter);
+      osc2.connect(mix2);
+      mix2.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(t); osc2.start(t);
+      osc.stop(t + 0.68); osc2.stop(t + 0.68);
+    }
+
+    function playColumnAudio(colVals) {
+      if (!state.structured) return;
+      const openMidis = state.structured.open_midis;
+      colVals.forEach((val, row) => {
+        const m = String(val || "").match(/^(\d+)/);
+        if (m) pluckString(openMidis[row] + parseInt(m[1], 10));
+      });
+    }
+
+    function exportEditedAscii() {
+      if (!state.structured) return state.currentTab;
+      const s = state.structured;
+      const out = [`=== ${$("songTitle").textContent} ===`, $("songMeta").textContent, ""];
+      s.sections.forEach((sec) => {
+        out.push(`[${sec.label}] (${sec.start}s - ${sec.end}s)`);
+        for (let b0 = 0; b0 < sec.bars.length; b0 += 4) {
+          const chunk = sec.bars.slice(b0, b0 + 4);
+          const rows = s.string_labels.map((l) => `${l.padEnd(2)}|`);
+          let chordLine = "   ";
+          chunk.forEach((bar) => {
+            const slotW = 3;
+            const cArr = Array(bar.cols.length * slotW).fill(" ");
+            bar.chords.forEach((ch, ci) => {
+              if (ch) [...ch].forEach((c, k) => { if (ci * slotW + k < cArr.length) cArr[ci * slotW + k] = c; });
+            });
+            chordLine += cArr.join("") + " ";
+            for (let r = 0; r < 6; r++) {
+              rows[r] += bar.cols.map((col) => {
+                const v = col[r] || "";
+                if (!v) return "---";
+                return v.length >= 2 ? `${v.slice(0, 2)}-` : `${v}--`;
+              }).join("") + "|";
+            }
+          });
+          if (chordLine.trim()) out.push(chordLine.trimEnd());
+          out.push(...rows, "");
+        }
+      });
+      return out.join("\n");
+    }
+
+    function renderTabEditor() {
+      const mount = $("tabEditor");
+      const s = state.structured;
+      if (!s || !s.sections.length) {
+        mount.innerHTML = `<p class="text-slate-500 text-sm">Sin datos de tablatura.</p>`;
+        return;
       }
-      state.atApi.tex(state.currentAlphatex);
+      const html = s.sections.map((sec, si) => {
+        const isLoopingSec = state.loopSectionIdx === si;
+        const barsHtml = sec.bars.map((bar, bi) => {
+          const colsHtml = bar.cols.map((col, ci) => {
+            const isSelCol = state.sel.sec === si && state.sel.bar === bi && state.sel.col === ci;
+            const isPlayCol = state.playCursor && state.playCursor.sec === si && state.playCursor.bar === bi && state.playCursor.col === ci;
+            const chord = bar.chords[ci] || "";
+            const cellsHtml = col.map((val, ri) => {
+              const isActive = isSelCol && state.sel.row === ri;
+              return `<div class="tab-cell ${val ? "has-val" : ""} ${isActive ? "tab-cell-active" : ""}" data-s="${si}" data-b="${bi}" data-c="${ci}" data-r="${ri}"><span>${val ? escapeHtml(val) : ""}</span></div>`;
+            }).join("");
+            return `<div class="flex flex-col ${isSelCol ? "tab-col-selected" : ""} ${isPlayCol ? "tab-col-playing" : ""}" data-col="${si}-${bi}-${ci}">
+              <div class="h-4 text-[11px] font-bold text-sky-400 text-center leading-4 overflow-visible whitespace-nowrap">${escapeHtml(chord)}</div>
+              ${cellsHtml}
+            </div>`;
+          }).join("");
+
+          return `<div class="inline-flex border-r-2 border-slate-600 pr-1 mr-1 mb-4">
+            ${bi % 2 === 0 ? `<div class="flex flex-col mr-1.5 text-slate-400 text-xs font-bold"><div class="h-4"></div>${s.string_labels.map((l) => `<div class="h-[22px] flex items-center justify-end w-4">${escapeHtml(l)}</div>`).join("")}</div>` : ""}
+            <div class="flex">${colsHtml}</div>
+          </div>`;
+        }).join("");
+
+        return `<div class="space-y-2">
+          <div class="flex items-center gap-3">
+            <span class="text-amber-400 font-bold text-sm">[${escapeHtml(sec.label)}]</span>
+            <span class="text-xs text-slate-500">${sec.start}s – ${sec.end}s</span>
+            <button onclick="toggleSectionLoop(${si})" class="px-2 py-0.5 rounded text-[11px] border ${isLoopingSec ? "bg-sky-500 text-slate-950 border-sky-400 font-bold" : "bg-slate-800 text-slate-300 border-slate-700 hover:border-sky-500"}">
+              ${isLoopingSec ? "∞ Loop activo" : "∞ Loop sección"}
+            </button>
+          </div>
+          <div class="flex flex-wrap items-start">${barsHtml}</div>
+        </div>`;
+      }).join("");
+      mount.innerHTML = html;
+    }
+
+    function stopPlayback() {
+      state.isPlaying = false;
+      clearInterval(state.playTimer);
+      state.playCursor = null;
+      $("playBtn").textContent = "▶ Play (Space)";
+      renderTabEditor();
+    }
+
+    function stepPlayback() {
+      const s = state.structured;
+      if (!s || !s.sections.length) return stopPlayback();
+      let { sec, bar, col } = state.playCursor;
+      const curCol = s.sections[sec].bars[bar].cols[col];
+      playColumnAudio(curCol);
+
+      // Avanzar al siguiente slot
+      col += 1;
+      if (col >= s.sections[sec].bars[bar].cols.length) {
+        col = 0; bar += 1;
+        if (bar >= s.sections[sec].bars.length) {
+          bar = 0;
+          if (state.loopSectionIdx === sec) {
+            // Repetir la misma sección en bucle
+          } else {
+            sec += 1;
+            if (sec >= s.sections.length) {
+              if (state.loopAll) sec = 0;
+              else return stopPlayback();
+            }
+          }
+        }
+      }
+      state.playCursor = { sec, bar, col };
+      renderTabEditor();
+    }
+
+    function togglePlayback() {
+      if (state.isPlaying) return stopPlayback();
+      if (!state.structured || !state.structured.sections.length) return;
+      state.isPlaying = true;
+      const startSec = state.loopSectionIdx !== null ? state.loopSectionIdx : state.sel.sec;
+      const startBar = state.loopSectionIdx !== null ? 0 : state.sel.bar;
+      const startCol = state.loopSectionIdx !== null ? 0 : state.sel.col;
+      state.playCursor = { sec: startSec, bar: startBar, col: startCol };
+      $("playBtn").textContent = "❚❚ Pausa (Space)";
+      const msPerSlot = (60000 / Math.max(40, state.playBpm)) / 4; // semicorchea (16 slots/compás)
+      stepPlayback();
+      state.playTimer = setInterval(stepPlayback, msPerSlot);
+    }
+
+    window.toggleSectionLoop = (si) => {
+      state.loopSectionIdx = state.loopSectionIdx === si ? null : si;
+      renderTabEditor();
+      if (state.loopSectionIdx !== null && !state.isPlaying) togglePlayback();
+    };
+
+    function pushUndo() {
+      if (!state.structured) return;
+      state.undoStack.push(JSON.stringify(state.structured.sections));
+      if (state.undoStack.length > 40) state.undoStack.shift();
+    }
+
+    function undoEdit() {
+      if (!state.undoStack.length || !state.structured) return;
+      state.structured.sections = JSON.parse(state.undoStack.pop());
+      renderTabEditor();
+    }
+
+    function moveSelection(dCol, dRow) {
+      const s = state.structured;
+      if (!s || !s.sections.length) return;
+      let { sec, bar, col, row } = state.sel;
+      row = Math.max(0, Math.min(5, row + dRow));
+      col += dCol;
+      if (col < 0) {
+        if (bar > 0) { bar -= 1; col = s.sections[sec].bars[bar].cols.length - 1; }
+        else if (sec > 0) { sec -= 1; bar = s.sections[sec].bars.length - 1; col = s.sections[sec].bars[bar].cols.length - 1; }
+        else col = 0;
+      } else if (col >= s.sections[sec].bars[bar].cols.length) {
+        if (bar + 1 < s.sections[sec].bars.length) { bar += 1; col = 0; }
+        else if (sec + 1 < s.sections.length) { sec += 1; bar = 0; col = 0; }
+        else col = s.sections[sec].bars[bar].cols.length - 1;
+      }
+      state.sel = { sec, bar, col, row };
+      renderTabEditor();
     }
 
     async function fetchRetab() {
       if (!state.currentSlug) return;
+      stopPlayback();
       const body = {
         transpose: state.transpose,
         tuning: $("tuningSelect").value,
@@ -403,9 +622,15 @@
       }
       state.currentTab = data.ascii_tab;
       state.currentAlphatex = data.alphatex;
+      state.structured = data.structured;
+      state.playBpm = data.bpm || 94;
+      state.sel = { sec: 0, bar: 0, col: 0, row: 0 };
+      state.undoStack = [];
+      state.loopSectionIdx = null;
+      $("bpmDisplay").textContent = state.playBpm;
       $("songTitle").textContent = data.title;
       $("songMeta").textContent = `${data.bpm} BPM · Afinación: ${data.tuning_labels.join(" ")} · Transposición: ${body.transpose >= 0 ? "+" : ""}${body.transpose} st · Capo: ${body.capo}`;
-      $("tabViewer").innerHTML = renderColoredTab(data.ascii_tab);
+      renderTabEditor();
 
       if (data.meta && data.meta.note) {
         $("strategyBanner").textContent = data.meta.note;
@@ -414,7 +639,6 @@
       $("copyTabBtn").disabled = false;
       $("dlTxtBtn").disabled = false;
       $("dlAtexBtn").disabled = false;
-      if (state.viewMode === "alphatab") renderAlphaTabScore();
     }
 
     function updateStepList(stageIndex) {
@@ -513,29 +737,105 @@
     $("voicingSelect").onchange = fetchRetab;
     $("refreshSongsBtn").onclick = loadSongs;
 
-    $("viewAsciiBtn").onclick = () => {
-      state.viewMode = "ascii";
-      $("asciiContainer").classList.remove("hidden");
-      $("alphaContainer").classList.add("hidden");
-      $("alphaControls").classList.add("hidden");
-      $("viewAsciiBtn").className = "px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-semibold";
-      $("viewAlphaBtn").className = "px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium";
+    $("playBtn").onclick = togglePlayback;
+    $("stopBtn").onclick = stopPlayback;
+    $("undoBtn").onclick = undoEdit;
+    $("loopBtn").onclick = () => {
+      state.loopAll = !state.loopAll;
+      $("loopBtn").textContent = `∞ Loop: ${state.loopAll ? "ON" : "OFF"} (L)`;
+      $("loopBtn").className = state.loopAll
+        ? "px-2.5 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-semibold border border-sky-400"
+        : "px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700";
     };
-    $("viewAlphaBtn").onclick = () => {
-      state.viewMode = "alphatab";
-      $("asciiContainer").classList.add("hidden");
-      $("alphaContainer").classList.remove("hidden");
-      $("alphaControls").classList.remove("hidden");
-      $("viewAlphaBtn").className = "px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-semibold";
-      $("viewAsciiBtn").className = "px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium";
-      renderAlphaTabScore();
+    $("bpmMinus").onclick = () => {
+      state.playBpm = Math.max(40, state.playBpm - 5);
+      $("bpmDisplay").textContent = state.playBpm;
+      if (state.isPlaying) { togglePlayback(); togglePlayback(); }
     };
-    $("atPlayBtn").onclick = () => { if (state.atApi) state.atApi.playPause(); };
-    $("atStopBtn").onclick = () => { if (state.atApi) state.atApi.stop(); };
-    $("atSpeedSelect").onchange = (e) => { if (state.atApi) state.atApi.playbackSpeed = parseFloat(e.target.value); };
+    $("bpmPlus").onclick = () => {
+      state.playBpm = Math.min(220, state.playBpm + 5);
+      $("bpmDisplay").textContent = state.playBpm;
+      if (state.isPlaying) { togglePlayback(); togglePlayback(); }
+    };
+
+    // Clic en cualquier celda de la tab para seleccionarla y escucharla
+    $("tabEditor").onclick = (e) => {
+      const cell = e.target.closest(".tab-cell");
+      if (!cell) return;
+      state.sel = {
+        sec: Number(cell.dataset.s),
+        bar: Number(cell.dataset.b),
+        col: Number(cell.dataset.c),
+        row: Number(cell.dataset.r),
+      };
+      $("tabEditor").focus();
+      renderTabEditor();
+      const val = state.structured.sections[state.sel.sec].bars[state.sel.bar].cols[state.sel.col][state.sel.row];
+      if (val && /^\d+/.test(val)) {
+        pluckString(state.structured.open_midis[state.sel.row] + parseInt(val, 10));
+      }
+    };
+
+    // Atajos de teclado estilo TabMaker
+    document.addEventListener("keydown", (e) => {
+      if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+      if (!state.structured || !state.structured.sections.length) return;
+
+      if (e.code === "Space") { e.preventDefault(); togglePlayback(); return; }
+      if (e.key.toLowerCase() === "l" && !e.metaKey && !e.ctrlKey) { e.preventDefault(); $("loopBtn").click(); return; }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undoEdit(); return; }
+
+      const { sec, bar, col, row } = state.sel;
+      const curCol = state.structured.sections[sec].bars[bar].cols[col];
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") {
+        e.preventDefault(); state.clipboardCol = [...curCol]; return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v" && state.clipboardCol) {
+        e.preventDefault(); pushUndo(); state.structured.sections[sec].bars[bar].cols[col] = [...state.clipboardCol]; renderTabEditor(); return;
+      }
+
+      if (e.key === "ArrowLeft")  { e.preventDefault(); moveSelection(-1, 0); return; }
+      if (e.key === "ArrowRight") { e.preventDefault(); moveSelection(1, 0); return; }
+      if (e.key === "ArrowUp")    { e.preventDefault(); moveSelection(0, -1); return; }
+      if (e.key === "ArrowDown")  { e.preventDefault(); moveSelection(0, 1); return; }
+
+      if (e.key === "Backspace" || e.key === "Delete") {
+        e.preventDefault();
+        pushUndo();
+        if (e.shiftKey) state.structured.sections[sec].bars[bar].cols[col] = ["", "", "", "", "", ""];
+        else curCol[row] = "";
+        renderTabEditor();
+        return;
+      }
+
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        pushUndo();
+        const now = Date.now();
+        const prev = curCol[row];
+        // Permitir escribir trastes de 2 dígitos (ej. "1" luego "1" -> "11") si se teclean en <700ms
+        if (now - state.lastDigitTime < 700 && /^[12]$/.test(prev) && parseInt(prev + e.key, 10) <= 24) {
+          curCol[row] = prev + e.key;
+        } else {
+          curCol[row] = e.key;
+        }
+        state.lastDigitTime = now;
+        pluckString(state.structured.open_midis[row] + parseInt(curCol[row], 10));
+        renderTabEditor();
+        return;
+      }
+
+      if (["x", "h", "p", "/", "\\", "~", "b"].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        pushUndo();
+        curCol[row] = e.key.toLowerCase();
+        renderTabEditor();
+      }
+    });
 
     $("copyTabBtn").onclick = async () => {
-      await navigator.clipboard.writeText(state.currentTab);
+      await navigator.clipboard.writeText(exportEditedAscii());
       $("copyTabBtn").textContent = "¡Copiado!";
       setTimeout(() => ($("copyTabBtn").textContent = "Copiar Tab"), 1500);
     };
@@ -547,7 +847,7 @@
       a.download = filename;
       a.click();
     }
-    $("dlTxtBtn").onclick = () => downloadText(state.currentTab, `${state.currentSlug}_tab.txt`);
+    $("dlTxtBtn").onclick = () => downloadText(exportEditedAscii(), `${state.currentSlug}_tab.txt`);
     $("dlAtexBtn").onclick = () => downloadText(state.currentAlphatex, `${state.currentSlug}.alphatex`);
 
     // Modal de Logs

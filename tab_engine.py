@@ -160,13 +160,13 @@ def static_cost(fingering: list[tuple[int, int]], voicing: str = "open") -> floa
     avg_fret = (sum(pressed) / len(pressed)) if pressed else 0.0
 
     if voicing == "low_mid":
-        # Estilo arpegio 6ta-4ta-3ra: penaliza pisar 1ra/2da/5ta, pero permite 2da al aire (0) como en DADGAD
+        # Estilo arpegio 6ta-4ta-3ra: penaliza pisar 1ra/2da/5ta y evita 1ra al aire innecesaria
         off_string = 0.0
         for s_idx, f in fingering:
             if s_idx == 5:
-                off_string += 8.0 if f > 0 else 4.0
+                off_string += 8.5 if f > 0 else 6.5
             elif s_idx == 4:
-                off_string += 7.5 if f > 0 else 1.2
+                off_string += 7.5 if f > 0 else 1.5
             elif s_idx == 1:
                 off_string += 5.0 if f > 0 else 3.5
         open_drone_bonus = sum(-1.8 for s_idx, f in fingering if f == 0 and s_idx in (0, 2))
@@ -237,13 +237,27 @@ def optimize_tab(
         meta["note"] = "Había cuerdas al aire (0) o trastes fuera de rango: se rediseñó el arreglo completo."
         return events, labels, meta
 
+    # Filtrar armónicos simpáticos de octava (+12 st) generados por los bajos de la 6ta/5ta cuerda
+    cleaned_notes = []
+    for n in notes:
+        is_bass_overtone = False
+        if 50 <= n["pitch"] <= 64:
+            for other in notes:
+                if abs(other["start"] - n["start"]) <= 0.06:
+                    if other["pitch"] <= 50 and (n["pitch"] - other["pitch"]) == 12:
+                        if other.get("velocity", 0.5) >= n.get("velocity", 0.5) * 1.1:
+                            is_bass_overtone = True
+                            break
+        if not is_bass_overtone:
+            cleaned_notes.append(n)
+
     # Aplicar transposición a las notas MIDI
     shifted_notes = []
     out_of_range = 0
     low_bound = min(effective_open)
     high_bound = max(effective_open) + 22
 
-    for n in notes:
+    for n in cleaned_notes:
         p = n["pitch"] + transpose
         # Si alguna nota se sale por debajo de la afinación/capo, subirla una octava para no perderla
         while p < low_bound:
@@ -473,3 +487,82 @@ def render_alphatex(
             tokens.append("|")
 
     return "\n".join(header) + "\n" + " ".join(tokens) + "\n"
+
+
+def build_structured_tab(
+    events: list[TabEvent],
+    string_labels: list[str],
+    structure: dict,
+    chords: list[dict],
+    transpose: int = 0,
+    tuning_spec: str = "standard",
+    capo: int = 0,
+    slots_per_bar: int = 16,
+) -> dict:
+    """Devuelve secciones y compases estructurados para el editor interactivo estilo TabMaker."""
+    base_strings, _ = parse_tuning(tuning_spec)
+    effective_open = [m + capo for m in base_strings]  # 6ta (índice 0) a 1ra (índice 5)
+    bpm = structure.get("bpm", 120)
+    downbeats = structure.get("downbeats", [])
+    segments = structure.get("segments", [])
+
+    if len(downbeats) < 2:
+        total_dur = max((e.time for e in events), default=10.0) + 2.0
+        bar_len = (60.0 / max(bpm, 40)) * 4.0
+        downbeats = [i * bar_len for i in range(int(total_dur / bar_len) + 2)]
+
+    bars = []
+    for idx in range(len(downbeats) - 1):
+        b_start, b_end = downbeats[idx], downbeats[idx + 1]
+        b_dur = max(b_end - b_start, 0.1)
+        bar_events = [e for e in events if b_start <= e.time < b_end]
+
+        # 6 cuerdas ordenadas de 1ra (arriba, índice 0 en UI) a 6ta (abajo, índice 5 en UI)
+        cols = [["" for _ in range(6)] for _ in range(slots_per_bar)]
+        slot_pressed: list[list[int]] = [[] for _ in range(slots_per_bar)]
+        bar_chords = ["" for _ in range(slots_per_bar)]
+
+        for slot in (0, slots_per_bar // 2):
+            t_slot = b_start + (slot / slots_per_bar) * b_dur
+            ch = chord_at_time(chords, t_slot, transpose, capo)
+            if ch and ch != "N":
+                if slot == 0 or ch != bar_chords[0]:
+                    bar_chords[slot] = ch
+
+        for ev in bar_events:
+            rel = (ev.time - b_start) / b_dur
+            slot = min(slots_per_bar - 1, max(0, int(round(rel * slots_per_bar))))
+            ev_pressed = [f for _, f in ev.frets if f > 0]
+            combined = slot_pressed[slot] + ev_pressed
+            if slot_pressed[slot] and combined and (max(combined) - min(combined) > 4):
+                if slot + 1 < slots_per_bar:
+                    slot += 1
+            for s_idx, fret in ev.frets:
+                ui_row = 5 - s_idx  # fila 0 = 1ra cuerda aguda, fila 5 = 6ta cuerda grave
+                cols[slot][ui_row] = str(fret)
+            slot_pressed[slot].extend(ev_pressed)
+
+        bars.append({"start": round(b_start, 2), "end": round(b_end, 2), "chords": bar_chords, "cols": cols})
+
+    if not segments:
+        segments = [{"start": 0.0, "end": downbeats[-1] + 1.0, "label": "Tablatura"}]
+
+    out_sections = []
+    for seg in segments:
+        s_start, s_end = seg["start"], seg["end"]
+        seg_bars = [b for b in bars if s_start - 0.15 <= b["start"] < s_end - 0.15]
+        if seg_bars:
+            out_sections.append({
+                "label": seg.get("label", "section").capitalize(),
+                "start": round(s_start, 1),
+                "end": round(s_end, 1),
+                "bars": seg_bars,
+            })
+
+    return {
+        "bpm": round(bpm),
+        "slots_per_bar": slots_per_bar,
+        "string_labels": list(reversed(string_labels)),   # de 1ra (arriba) a 6ta (abajo)
+        "open_midis": list(reversed(effective_open)),     # MIDI de cada fila para el sintetizador
+        "sections": out_sections,
+    }
