@@ -5,21 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Guitar Tab AI — Tablaturas, Acordes y Transposición</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/soundfont-player@0.12.0/dist/soundfont-player.min.js"></script>
   <style>
     .tab-grid-font { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
     .tab-cell {
-      width: 24px; height: 22px; display: flex; align-items: center; justify-content: center;
+      width: 20px; height: 21px; display: flex; align-items: center; justify-content: center;
       font-size: 12px; cursor: pointer; position: relative; user-select: none;
     }
     .tab-cell::before {
       content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px;
-      background: #334155; z-index: 0;
+      background: #cbd5e1; z-index: 0;
     }
-    .tab-cell span { position: relative; z-index: 1; padding: 0 2px; border-radius: 3px; }
-    .tab-cell.has-val span { background: #0f172a; color: #f8fafc; font-weight: 700; }
-    .tab-col-selected { background: rgba(56, 189, 248, 0.14); }
-    .tab-cell-active { outline: 2px solid #38bdf8; outline-offset: -2px; border-radius: 4px; background: rgba(56, 189, 248, 0.28); }
-    .tab-col-playing { background: rgba(52, 211, 153, 0.25) !important; }
+    .tab-cell span { position: relative; z-index: 1; padding: 0 2px; border-radius: 3px; color: #0f172a; }
+    .tab-cell.has-val span { background: #ffffff; color: #0f172a; font-weight: 700; }
+    .tab-col-selected { background: rgba(59, 130, 246, 0.14); }
+    .tab-cell-active { outline: 2px solid #2563eb; outline-offset: -2px; border-radius: 4px; background: rgba(59, 130, 246, 0.24); }
+    .tab-col-playing { background: rgba(37, 99, 235, 0.26) !important; }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
@@ -167,8 +168,8 @@
           </div>
         </div>
 
-        <!-- Controles de transposición, afinación, zona y cejillo -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-3 border-t border-slate-800 text-xs">
+        <!-- Controles de transposición, afinación, zona, limpieza y cejillo -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-3 border-t border-slate-800 text-xs">
           <!-- Transponer -->
           <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
             <span class="text-slate-400 block mb-1.5">Transponer (semitonos)</span>
@@ -212,6 +213,18 @@
             </select>
           </div>
 
+          <!-- Limpieza de notas fantasma -->
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+            <label class="text-slate-400 block mb-1.5">Limpieza notas</label>
+            <select id="cleanSelect" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200">
+              <option value="0.35">Todas (sin filtro)</option>
+              <option value="0.45">Suave (0.45)</option>
+              <option value="0.50" selected>Limpia (0.50)</option>
+              <option value="0.55">Fuerte (0.55)</option>
+              <option value="0.60">Solo principales (0.60)</option>
+            </select>
+          </div>
+
           <!-- Cejillo (Capo) -->
           <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
             <span class="text-slate-400 block mb-1.5">Cejillo (Capo)</span>
@@ -226,41 +239,63 @@
         <div id="strategyBanner" class="hidden text-xs px-3 py-2 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-300"></div>
       </div>
 
-      <!-- Editor interactivo estilo TabMaker + Reproductor Web Audio -->
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden min-h-[460px]">
-        <!-- Barra de reproducción y edición rápida -->
-        <div class="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-950/70 text-xs">
+      <!-- Editor interactivo estilo TabMaker + Guitarra acústica muestreada -->
+      <div class="bg-white text-slate-900 border border-slate-200 rounded-2xl overflow-hidden shadow-lg flex flex-col">
+        <!-- Barra superior estilo TabMaker -->
+        <div class="px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50 text-xs">
           <div class="flex flex-wrap items-center gap-2">
-            <button id="playBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold">
+            <button id="playBtn" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold">
               ▶ Play (Space)
             </button>
-            <button id="stopBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">
+            <button id="stopBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-medium">
               ■ Stop
             </button>
-            <button id="loopBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">
+            <button id="loopBtn" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-medium">
               ∞ Loop: OFF (L)
             </button>
-            <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1">
-              <span class="text-slate-400">BPM</span>
-              <button id="bpmMinus" class="px-1.5 hover:text-sky-400 font-bold">−</button>
-              <span id="bpmDisplay" class="font-mono font-bold text-sky-400 w-8 text-center">94</span>
-              <button id="bpmPlus" class="px-1.5 hover:text-sky-400 font-bold">+</button>
+            <div class="flex items-center gap-1 bg-white border border-slate-300 rounded-lg px-2 py-1">
+              <span class="text-slate-500">BPM</span>
+              <button id="bpmMinus" class="px-1.5 hover:text-blue-600 font-bold">−</button>
+              <span id="bpmDisplay" class="font-mono font-bold text-blue-600 w-8 text-center">94</span>
+              <button id="bpmPlus" class="px-1.5 hover:text-blue-600 font-bold">+</button>
             </div>
+            <span id="soundStatus" class="text-[11px] text-slate-500">Cargando guitarra acústica...</span>
           </div>
 
           <div class="flex items-center gap-1.5">
-            <button id="undoBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700" title="Deshacer (Cmd+Z)">
+            <button id="toggleFretboardBtn" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-medium">
+              Mástil
+            </button>
+            <button id="undoBtn" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-medium" title="Deshacer (Cmd+Z)">
               ↶ Deshacer
             </button>
-            <span class="hidden sm:inline text-[11px] text-slate-400 ml-1">
-              ←→↑↓ navegar · 0-9 traste · x/h/p/\~ · Backspace borrar
-            </span>
           </div>
         </div>
 
-        <!-- Contenedor de secciones editables -->
-        <div id="tabEditor" tabindex="0" class="p-4 overflow-x-auto space-y-6 focus:outline-none tab-grid-font">
-          <p class="text-slate-500 text-sm">Selecciona o sube una canción para abrir el editor interactivo...</p>
+        <!-- Hoja blanca editable estilo TabMaker -->
+        <div id="tabEditor" tabindex="0" class="p-5 overflow-x-auto space-y-6 focus:outline-none tab-grid-font min-h-[380px] bg-white">
+          <p class="text-slate-400 text-sm">Selecciona o sube una canción para abrir el editor interactivo...</p>
+        </div>
+
+        <!-- Barra rápida de símbolos + Mástil interactivo estilo TabMaker -->
+        <div class="border-t border-slate-200 bg-slate-50 px-4 py-3 space-y-3">
+          <div class="flex flex-wrap items-center justify-center gap-1.5 text-xs">
+            <button onclick="insertSymbol('x')" class="px-2.5 py-1 rounded-md bg-white border border-slate-300 hover:border-blue-500 font-mono">x</button>
+            <button onclick="insertSymbol('h')" class="px-2.5 py-1 rounded-md bg-white border border-slate-300 hover:border-blue-500 font-mono">h</button>
+            <button onclick="insertSymbol('p')" class="px-2.5 py-1 rounded-md bg-white border border-slate-300 hover:border-blue-500 font-mono">p</button>
+            <button onclick="insertSymbol('b')" class="px-2.5 py-1 rounded-md bg-white border border-slate-300 hover:border-blue-500 font-mono">b</button>
+            <button onclick="insertSymbol('/')" class="px-2.5 py-1 rounded-md bg-white border border-slate-300 hover:border-blue-500 font-mono">/</button>
+            <button onclick="insertSymbol('\\')" class="px-2.5 py-1 rounded-md bg-white border border-slate-300 hover:border-blue-500 font-mono">\</button>
+            <button onclick="insertSymbol('~')" class="px-2.5 py-1 rounded-md bg-white border border-slate-300 hover:border-blue-500 font-mono">~</button>
+            <span class="mx-1 text-slate-300">|</span>
+            <button onclick="clearCurrentCell()" class="px-2.5 py-1 rounded-md bg-white border border-slate-300 hover:border-rose-400 text-rose-600">Borrar celda</button>
+            <span class="text-[11px] text-slate-400 ml-2 hidden md:inline">←→↑↓ mover · 0-9 traste · Space play · L loop</span>
+          </div>
+
+          <!-- Diapasón interactivo (clic en cualquier traste inserta y suena la nota) -->
+          <div id="fretboardPanel" class="overflow-x-auto bg-white border border-slate-200 rounded-xl p-2.5">
+            <div id="fretboardGrid" class="min-w-[780px] text-[10px] font-mono select-none"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -307,7 +342,23 @@
       playTimer: null,
       playCursor: null,
       audioCtx: null,
+      guitarInst: null,
     };
+
+    const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+    function initAcousticGuitar() {
+      if (state.guitarInst || typeof Soundfont === "undefined") return;
+      if (!state.audioCtx) state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      Soundfont.instrument(state.audioCtx, "acoustic_guitar_steel", { soundfont: "MusyngKite" })
+        .then((inst) => {
+          state.guitarInst = inst;
+          if ($("soundStatus")) $("soundStatus").textContent = "🎸 Guitarra acústica lista";
+        })
+        .catch(() => {
+          if ($("soundStatus")) $("soundStatus").textContent = "Audio básico activo";
+        });
+    }
 
     $("apiUrlInput").value = state.apiBase || location.origin;
 
@@ -390,11 +441,16 @@
     }
     window.openSong = openSong;
 
-    // --- Sintetizador de guitarra acústica (Web Audio API, sin archivos externos) ---
+    // --- Guitarra acústica real (SoundFont) con fallback rápido ---
     function pluckString(midiNote, when = 0) {
       if (!state.audioCtx) state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       const ctx = state.audioCtx;
       if (ctx.state === "suspended") ctx.resume();
+      if (!state.guitarInst) initAcousticGuitar();
+      if (state.guitarInst) {
+        state.guitarInst.play(midiNote, Math.max(ctx.currentTime, when), { duration: 1.3, gain: 1.8 });
+        return;
+      }
       const t = Math.max(ctx.currentTime, when);
       const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
 
@@ -493,17 +549,17 @@
             </div>`;
           }).join("");
 
-          return `<div class="inline-flex border-r-2 border-slate-600 pr-1 mr-1 mb-4">
-            ${bi % 2 === 0 ? `<div class="flex flex-col mr-1.5 text-slate-400 text-xs font-bold"><div class="h-4"></div>${s.string_labels.map((l) => `<div class="h-[22px] flex items-center justify-end w-4">${escapeHtml(l)}</div>`).join("")}</div>` : ""}
+          return `<div class="inline-flex items-start border-r border-slate-400 pr-1 mr-1 mb-3">
+            <div class="flex flex-col mr-1 text-slate-700 text-[11px] font-bold"><div class="h-4"></div>${s.string_labels.map((l) => `<div class="h-[21px] flex items-center justify-end w-4 pr-0.5 border-r border-slate-400">${escapeHtml(l)}</div>`).join("")}</div>
             <div class="flex">${colsHtml}</div>
           </div>`;
         }).join("");
 
         return `<div class="space-y-2">
           <div class="flex items-center gap-3">
-            <span class="text-amber-400 font-bold text-sm">[${escapeHtml(sec.label)}]</span>
-            <span class="text-xs text-slate-500">${sec.start}s – ${sec.end}s</span>
-            <button onclick="toggleSectionLoop(${si})" class="px-2 py-0.5 rounded text-[11px] border ${isLoopingSec ? "bg-sky-500 text-slate-950 border-sky-400 font-bold" : "bg-slate-800 text-slate-300 border-slate-700 hover:border-sky-500"}">
+            <span class="text-blue-600 font-bold text-sm">${escapeHtml(sec.label)}</span>
+            <span class="text-xs text-slate-400">${sec.start}s – ${sec.end}s</span>
+            <button onclick="toggleSectionLoop(${si})" class="px-2 py-0.5 rounded text-[11px] border ${isLoopingSec ? "bg-blue-600 text-white border-blue-600 font-semibold" : "bg-slate-100 text-slate-600 border-slate-300 hover:border-blue-500"}">
               ${isLoopingSec ? "∞ Loop activo" : "∞ Loop sección"}
             </button>
           </div>
@@ -511,7 +567,52 @@
         </div>`;
       }).join("");
       mount.innerHTML = html;
+      renderFretboard();
     }
+
+    function renderFretboard() {
+      const fb = $("fretboardGrid");
+      const s = state.structured;
+      if (!fb || !s) return;
+      const frets = Array.from({ length: 23 }, (_, i) => i);
+      const header = `<div class="grid gap-0.5 mb-1 text-slate-400 text-center" style="grid-template-columns: repeat(23, minmax(0, 1fr));">` +
+        frets.map((f) => `<div class="${[3,5,7,9,12,15,17,19,21].includes(f) ? "font-bold text-blue-600" : ""}">${f}</div>`).join("") +
+        `</div>`;
+      const rows = s.open_midis.map((openM, r) => {
+        const cells = frets.map((f) => {
+          const midi = openM + f;
+          const noteName = NOTE_NAMES[midi % 12] + (Math.floor(midi / 12) - 1);
+          const isOpen = f === 0;
+          return `<button onclick="clickFret(${r}, ${f})" class="py-1 rounded text-center border transition ${isOpen ? "bg-blue-50 border-blue-200 text-blue-800 font-bold hover:bg-blue-200" : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-blue-100 hover:text-blue-900"}">${noteName}</button>`;
+        }).join("");
+        return `<div class="grid gap-0.5 mb-0.5" style="grid-template-columns: repeat(23, minmax(0, 1fr));">${cells}</div>`;
+      }).join("");
+      fb.innerHTML = header + rows;
+    }
+
+    window.clickFret = (row, fret) => {
+      if (!state.structured) return;
+      pushUndo();
+      const { sec, bar, col } = state.sel;
+      state.sel.row = row;
+      state.structured.sections[sec].bars[bar].cols[col][row] = String(fret);
+      pluckString(state.structured.open_midis[row] + fret);
+      renderTabEditor();
+    };
+    window.insertSymbol = (sym) => {
+      if (!state.structured) return;
+      pushUndo();
+      const { sec, bar, col, row } = state.sel;
+      state.structured.sections[sec].bars[bar].cols[col][row] = sym;
+      renderTabEditor();
+    };
+    window.clearCurrentCell = () => {
+      if (!state.structured) return;
+      pushUndo();
+      const { sec, bar, col, row } = state.sel;
+      state.structured.sections[sec].bars[bar].cols[col][row] = "";
+      renderTabEditor();
+    };
 
     function stopPlayback() {
       state.isPlaying = false;
@@ -609,6 +710,7 @@
         capo: state.capo,
         mode: $("modeSelect").value,
         voicing: $("voicingSelect").value,
+        min_velocity: parseFloat($("cleanSelect").value),
       };
       const res = await fetch(api(`/api/songs/${state.currentSlug}/retab`), {
         method: "POST",
@@ -735,7 +837,10 @@
     $("tuningSelect").onchange = fetchRetab;
     $("modeSelect").onchange = fetchRetab;
     $("voicingSelect").onchange = fetchRetab;
+    $("cleanSelect").onchange = fetchRetab;
     $("refreshSongsBtn").onclick = loadSongs;
+    $("toggleFretboardBtn").onclick = () => $("fretboardPanel").classList.toggle("hidden");
+    initAcousticGuitar();
 
     $("playBtn").onclick = togglePlayback;
     $("stopBtn").onclick = stopPlayback;

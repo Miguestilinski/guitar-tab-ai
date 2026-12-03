@@ -339,8 +339,9 @@ class RetabRequest(BaseModel):
     transpose: int = 0
     tuning: str = "standard"
     capo: int = 0
-    mode: str = "redesign"  # "redesign" o "shift"
-    voicing: str = "open"   # "open", "low_mid" (6ta-3ra), "mid_neck" (5-12)
+    mode: str = "redesign"     # "redesign" o "shift"
+    voicing: str = "open"      # "open", "low_mid" (6ta-3ra), "mid_neck" (5-12)
+    min_velocity: float = 0.50 # Limpieza de resonancias fantasma (0.35 - 0.65)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -441,6 +442,7 @@ def retab_song(slug: str, req: RetabRequest):
             capo=req.capo,
             mode=req.mode,
             voicing=req.voicing,
+            min_velocity=req.min_velocity,
         )
     except ValueError as e:
         raise HTTPException(400, str(e))

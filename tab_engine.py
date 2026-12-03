@@ -195,6 +195,7 @@ def optimize_tab(
     capo: int = 0,
     mode: str = "redesign",
     voicing: str = "open",
+    min_velocity: float = 0.50,
 ) -> tuple[list[TabEvent], list[str], dict]:
     """
     Convierte notas MIDI a eventos de tablatura optimizados.
@@ -208,7 +209,7 @@ def optimize_tab(
 
     if mode == "shift" and transpose != 0 and tuning_spec == "standard" and capo == 0:
         base_events, _, base_meta = optimize_tab(
-            notes, transpose=0, tuning_spec="standard", capo=0, mode="redesign", voicing=voicing
+            notes, transpose=0, tuning_spec="standard", capo=0, mode="redesign", voicing=voicing, min_velocity=min_velocity
         )
         can_pure_shift = True
         shifted_events = []
@@ -231,18 +232,23 @@ def optimize_tab(
                 "note": "Transposición directa sumando/restando trastes (sin cuerdas al aire).",
             }
         events, labels, meta = optimize_tab(
-            notes, transpose=transpose, tuning_spec=tuning_spec, capo=capo, mode="redesign", voicing=voicing
+            notes, transpose=transpose, tuning_spec=tuning_spec, capo=capo, mode="redesign", voicing=voicing, min_velocity=min_velocity
         )
         meta["strategy_used"] = "auto_redesigned"
         meta["note"] = "Había cuerdas al aire (0) o trastes fuera de rango: se rediseñó el arreglo completo."
         return events, labels, meta
 
-    # Filtrar armónicos simpáticos de octava (+12 st) generados por los bajos de la 6ta/5ta cuerda
+    # 1) Filtrar resonancias débiles por debajo de min_velocity
+    strong_notes = [n for n in notes if n.get("velocity", 0.5) >= min_velocity]
+    if not strong_notes:
+        strong_notes = notes
+
+    # 2) Filtrar armónicos simpáticos de octava (+12 st) generados por los bajos de la 6ta/5ta cuerda
     cleaned_notes = []
-    for n in notes:
+    for n in strong_notes:
         is_bass_overtone = False
         if 50 <= n["pitch"] <= 64:
-            for other in notes:
+            for other in strong_notes:
                 if abs(other["start"] - n["start"]) <= 0.06:
                     if other["pitch"] <= 50 and (n["pitch"] - other["pitch"]) == 12:
                         if other.get("velocity", 0.5) >= n.get("velocity", 0.5) * 1.1:
